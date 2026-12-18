@@ -1,8 +1,10 @@
 // Đưa Sếp Đi Họp — vòng lặp, giao diện, điều khiển, âm thanh.
 (function () {
   'use strict';
-  var DS = window.DS, G = window.GFX, MAPS = DS.MAPS;
+  var DS = window.DS, G = window.GFX, G3 = window.GFX3, MAPS = DS.MAPS;
   var cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  var cv3 = document.getElementById('g3');
+  G3.init(cv3);
   var Q = new URLSearchParams(location.search);
   var MANUAL = Q.get('manual') === '1';
   var FONT = '"Be Vietnam Pro",sans-serif';
@@ -10,6 +12,16 @@
 
   var store = (function () { try { return JSON.parse(localStorage.getItem('duasep') || '{}'); } catch (e) { return {}; } })();
   function save() { try { localStorage.setItem('duasep', JSON.stringify(store)); } catch (e) {} }
+  // Nhận thành tích chuyển từ địa chỉ cũ duasep.tanninh.id.vn (#nhan=<base64 JSON>)
+  (function () {
+    var m = /[#&]nhan=([^&]+)/.exec(location.hash); if (!m) return;
+    try {
+      var got = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1])))));
+      var plays = function (o) { var n = 0; for (var k in (o && o.stats) || {}) n += o.stats[k].plays || 0; return n; };
+      if (got && got.stats && plays(got) > plays(store)) { store = got; save(); }
+    } catch (e) {}
+    history.replaceState(null, '', location.pathname + location.search);
+  })();
   store.stats = store.stats || {};
   store.muted = !!store.muted;
 
@@ -25,8 +37,10 @@
     var ar = 9 / 19.5;
     if (vw / vh > 0.62) { H = vh; W = Math.round(Math.min(vw, vh * 0.56)); } else { W = vw; H = vh; }
     W = Math.max(300, W); void ar;
-    DPR = Math.min(window.devicePixelRatio || 1, 2.5);
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
     cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    cv3.style.width = W + 'px'; cv3.style.height = H + 'px';
+    G3.resize(W, H);
     S = W / 270;
   }
   window.addEventListener('resize', resize); resize();
@@ -83,7 +97,7 @@
       if (code === 'Enter' || code === 'Space') startPlay();
     } else if (game.scene === 'over' && game.t - game.endT > 0.6) {
       if (code === 'Enter' || code === 'Space' || code === 'KeyR') { startBrief(game.mapId); }
-      if (code === 'Escape') game.scene = 'title';
+      if (code === 'Escape') game.scene = 'title'; game.demoReset = true;
     }
     if (code === 'KeyN') { store.muted = !store.muted; save(); if (store.muted) engineSet(0, false); else audio(); }
   }
@@ -111,6 +125,7 @@
     }
     delete pointers[e.pointerId];
   }
+  cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   cv.addEventListener('pointerup', releasePtr); cv.addEventListener('pointercancel', releasePtr);
   cv.addEventListener('pointermove', function (e) {
     var p = pointers[e.pointerId]; if (!p || !p.hold) return;
@@ -128,12 +143,13 @@
   function startBrief(id) {
     game.mapId = id; game.seed = (Math.random() * 1e9) | 0;
     if (Q.get('seed')) game.seed = +Q.get('seed');
-    game.sim = new DS.Sim(id, game.seed);
+    game.sim = new DS.Sim(id, game.seed); G3.resetPlayer();
     game.scene = 'brief'; game.t0 = game.t;
   }
   function startPlay() {
     if (!game.sim || game.sim.status !== 'play' || game.sim.t > 0) game.sim = new DS.Sim(game.mapId, game.seed);
     game.scene = 'play'; game.fx = []; game.shake = 0; game.flash = 0; game.paused = false; game.peek = 0; game.iris = 1;
+    G3.resetPlayer(); G3.prepare(game.sim);
     game.cam = { x: game.sim.p.x, y: game.sim.p.y };
     var st = stat(game.mapId); st.plays++; save();
     beep(520, 0.1, 'square', 0.06); setTimeout(function () { beep(780, 0.14, 'square', 0.06); }, 120);
@@ -168,12 +184,13 @@
       var f = game.fx[i]; f.t -= dt; f.x += f.vx * dt; f.y += f.vy * dt; f.vy -= (f.g || 0) * dt; f.rot = (f.rot || 0) + (f.vr || 0) * dt;
       if (f.t <= 0) game.fx.splice(i, 1);
     }
-    if (sim.status === 'play' && p.v > 120 && Math.random() < 0.35) game.fx.push({ kind: 'dust', x: p.x - Math.sin(p.phi) * 24, y: p.y - Math.cos(p.phi) * 24, vx: (Math.random() - 0.5) * 20, vy: -30, t: 0.5, T: 0.5 });
     if (game.shake > 0) game.shake = Math.max(0, game.shake - dt * 30);
     if (game.flash > 0) game.flash = Math.max(0, game.flash - dt * 2.5);
   }
   function burst(x, y, n, col, sp) {
-    for (var i = 0; i < n; i++) { var a = Math.random() * 6.28, v = sp * (0.3 + Math.random()); game.fx.push({ kind: 'bit', x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0.7, T: 0.7, col: col, vr: (Math.random() - 0.5) * 12 }); }
+    // mảnh vỡ bay trên màn hình, quanh vị trí xe người chơi
+    var q = G3.project(x, 20, y, W, H);
+    for (var i = 0; i < n; i++) { var a = Math.random() * 6.28, v = sp * (0.3 + Math.random()); game.fx.push({ kind: 'bit', x: q.x, y: q.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, g: -500, t: 0.8, T: 0.8, col: col, vr: (Math.random() - 0.5) * 12 }); }
   }
   function handleEvent(ev) {
     var sim = game.sim, p = sim.p;
@@ -189,11 +206,11 @@
         st.wins++; var tm = +(sim.t).toFixed(2);
         if (st.best === null || tm < st.best) { st.best = tm; game.isBest = true; }
         [523, 659, 784, 1046].forEach(function (f, i) { setTimeout(function () { beep(f, 0.18, 'square', 0.07); }, i * 120); });
-        for (var k = 0; k < 40; k++) game.fx.push({ kind: 'conf', x: p.x + (Math.random() - 0.5) * 200, y: p.y + 200 + Math.random() * 200, vx: (Math.random() - 0.5) * 60, vy: -60 - Math.random() * 80, t: 3, T: 3, col: ['#ffd21f', '#e1262c', '#3aa1ff', '#3bd16f'][k % 4], vr: 6 });
+        for (var k = 0; k < 60; k++) game.fx.push({ kind: 'conf', x: Math.random() * W, y: -20 - Math.random() * H * 0.5, vx: (Math.random() - 0.5) * 60, vy: 90 + Math.random() * 120, t: 3.5, T: 3.5, col: ['#ffd21f', '#e1262c', '#3aa1ff', '#3bd16f'][k % 4], vr: 6 });
       } else {
         if (prog > st.far) st.far = prog;
-        if (ev.reason === 'crash' || ev.reason === 'rock') { game.shake = 14; game.flash = 1; noise(0.4, 0.35); burst(p.x, p.y, 18, '#ffcc33', 220); }
-        if (ev.reason === 'fall') { beep(700, 0.6, 'sawtooth', 0.08, 120); game.fx.push({ kind: 'boss', x: p.x, y: p.y, vx: Math.sign(p.lean) * 140, vy: 60, g: 260, t: 1.6, T: 1.6, vr: Math.sign(p.lean) * 9 }); }
+        if (ev.reason === 'crash' || ev.reason === 'rock') { game.shake = 14; game.flash = 1; noise(0.4, 0.35); burst(p.x, p.y, 18, '#ffcc33', 220); G3.crash(); }
+        if (ev.reason === 'fall') { beep(700, 0.6, 'sawtooth', 0.08, 120); G3.fall(sim); }
         if (ev.reason === 'time') beep(300, 0.6, 'square', 0.08, 150);
       }
       save();
@@ -231,40 +248,36 @@
     game.buttons.push({ x: x, y: y, w: w, h: h, fn: fn, hold: hold });
   }
 
-  function drawWorld(sim) {
-    var c = { x: game.cam.x, y: game.cam.y, S: S, W: W, H: H, oy: H * 0.7 };
-    if (game.shake) { c.x += (Math.random() - 0.5) * game.shake / S; c.y += (Math.random() - 0.5) * game.shake / S; }
-    var R = sim.w.road;
-    if (sim.w.M.theme === 'tet') G.drawTet(ctx, c, sim, game.t); else G.drawDeo(ctx, c, sim, game.t);
-    var i, k, pt;
-    for (i = 0; i < sim.w.pots.length; i++) { pt = sim.w.pots[i]; if (Math.abs(pt.y - c.y) < 700) G.drawPot(ctx, c, R.cxAt(pt.y) + pt.lo / Math.cos(R.thAt(pt.y)), pt.y, pt.r); }
-    for (i = 0; i < sim.w.rocks.length; i++) { pt = sim.w.rocks[i]; if (Math.abs(pt.y - c.y) < 700) G.drawRock(ctx, c, R.cxAt(pt.y) + pt.lo / Math.cos(R.thAt(pt.y)), pt.y, pt.r, pt.rot); }
-    for (i = 0; i < game.fx.length; i++) { var f = game.fx[i]; if (f.kind === 'dust') { ctx.fillStyle = 'rgba(220,220,220,' + (0.35 * f.t / f.T) + ')'; ctx.beginPath(); ctx.arc(G.sx(c, f.x), G.sy(c, f.y), (3 + 6 * (1 - f.t / f.T)) * S, 0, 6.3); ctx.fill(); } }
-    var V = sim.w.vehicles;
-    for (k = 0; k < V.length; k++) if (!V[k].gone && Math.abs(V[k].y - c.y) < 800) G.drawVehicle(ctx, c, V[k], game.t);
-    var fell = sim.reason === 'fall';
-    G.drawPlayer(ctx, c, sim.p, game.t, sim.status === 'play' ? 'play' : fell ? 'fall' : 'end');
-    for (i = 0; i < game.fx.length; i++) {
-      f = game.fx[i]; var X = G.sx(c, f.x), Y = G.sy(c, f.y), a = f.t / f.T;
-      if (f.kind === 'bit' || f.kind === 'conf') { ctx.save(); ctx.translate(X, Y); ctx.rotate(f.rot || 0); ctx.globalAlpha = Math.min(1, a * 2); ctx.fillStyle = f.col; ctx.fillRect(-3 * S, -2 * S, 6 * S, 4 * S); ctx.restore(); }
-      if (f.kind === 'boss') drawFlyingBoss(X, Y, f.rot, 1 + (1 - a) * 0.6);
+  var lastDraw = 0;
+  function drawWorld(sim, opt) {
+    var now = performance.now(), dt = Math.min(0.1, (now - lastDraw) / 1000 || 1 / 60); lastDraw = now;
+    G3.render(sim, { t: game.t, dt: dt, shake: game.shake * 0.8, showPlayer: !(opt && opt.noPlayer) });
+    // bong bóng lời sếp
+    var p = sim.p, al = Math.abs(p.lean);
+    if (sim.status === 'play' && game.scene === 'play' && al > 0.5) {
+      var hp = G3.projectV(G3.bossHead(), W, H);
+      G.bubble(ctx, hp.x + 16, hp.y - 18, al > 0.8 ? 'ÁÁÁ!!' : al > 0.65 ? 'Chậm thôi!' : 'Ê ê...', 1.15, al > 0.8);
+    }
+    if (sim.status === 'lose' && sim.reason === 'fall' && game.t - game.endT < 1.4) {
+      var hp2 = G3.projectV(G3.bossHead(), W, H);
+      G.bubble(ctx, hp2.x + 12, hp2.y - 16, 'Á Á Á!!!', 1.2, true);
+    }
+    for (var i = 0; i < game.fx.length; i++) {
+      var f = game.fx[i], a = f.t / f.T;
+      if (f.kind === 'bit' || f.kind === 'conf') { ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.rot || 0); ctx.globalAlpha = Math.min(1, a * 2); ctx.fillStyle = f.col; ctx.fillRect(-4, -3, 8, 6); ctx.restore(); }
     }
     ctx.globalAlpha = 1;
-    // sương mờ dọc 2 mép trên/dưới cho chiều sâu
-    var g = ctx.createLinearGradient(0, 0, 0, H * 0.18); g.addColorStop(0, 'rgba(10,14,20,.55)'); g.addColorStop(1, 'rgba(10,14,20,0)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H * 0.18);
-    return c;
-  }
-  function drawFlyingBoss(X, Y, rot, sc) {
-    ctx.save(); ctx.translate(X, Y); ctx.rotate(rot); ctx.scale(sc, sc);
-    var s = S;
-    ctx.fillStyle = '#26314a'; G.rr(ctx, -11 * s, -4 * s, 22 * s, 14 * s, 7 * s); ctx.fill();
-    ctx.fillStyle = '#c8202a'; ctx.beginPath(); ctx.moveTo(-2 * s, -2 * s); ctx.lineTo(2 * s, -2 * s); ctx.lineTo(0, 10 * s); ctx.fill();
-    ctx.fillStyle = '#f1c39a'; ctx.beginPath(); ctx.arc(0, 1 * s, 7.5 * s, 0, 6.3); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.ellipse(-2 * s, -2 * s, 3 * s, 2 * s, -0.5, 0, 6.3); ctx.fill();
-    ctx.restore();
-    // cặp tài liệu bay
-    ctx.fillStyle = '#6b4226'; G.rr(ctx, X + 20 * S * sc, Y - 20 * S * sc, 16 * S, 11 * S, 2 * S); ctx.fill();
+    // vệt gió khi chạy nhanh
+    var sp = Math.max(0, (p.v - 230) / 100);
+    if (sp > 0 && game.scene === 'play') {
+      ctx.strokeStyle = 'rgba(255,255,255,' + (0.22 * sp) + ')'; ctx.lineWidth = 2; ctx.beginPath();
+      for (var k = 0; k < 8; k++) {
+        var r1 = (k * 0.37 + game.t * 1.7) % 1, ang = k * 0.785 + 0.3, cx = W / 2, cy = H * 0.42;
+        var d0 = W * (0.35 + r1 * 0.5), d1 = d0 + 40 + r1 * 60;
+        ctx.moveTo(cx + Math.cos(ang) * d0, cy + Math.sin(ang) * d0 * 1.3); ctx.lineTo(cx + Math.cos(ang) * d1, cy + Math.sin(ang) * d1 * 1.3);
+      }
+      ctx.stroke();
+    }
   }
 
   function drawHUD(sim) {
@@ -332,7 +345,7 @@
       txt('Tạm dừng', W / 2, H * 0.36, 30, '#fff');
       game.buttons = [];
       button('Chơi tiếp', W / 2 - 100, H * 0.44, 200, 54, 'go', function () { game.paused = false; });
-      button('Về menu', W / 2 - 100, H * 0.44 + 68, 200, 48, 'grey', function () { game.paused = false; game.scene = 'title'; });
+      button('Về menu', W / 2 - 100, H * 0.44 + 68, 200, 48, 'grey', function () { game.paused = false; game.scene = 'title'; game.demoReset = true; });
       button(store.muted ? 'Bật tiếng' : 'Tắt tiếng', W / 2 - 100, H * 0.44 + 128, 200, 44, 'grey', function () { press('KeyN'); });
     }
   }
@@ -357,10 +370,12 @@
   function drawTitle() {
     // nền: đèo chạy chậm phía sau
     if (!game.demo) { game.demo = new DS.Sim('deo', 7); game.demoCam = { x: 0, y: 0 }; }
-    var d = game.demo; d.p.y += 70 / 60; d.p.x = d.w.road.cxAt(d.p.y) + 44; d.p.phi = d.w.road.thAt(d.p.y); d.t += 1 / 60;
+    var d = game.demo; d.p.y += 150 / 60; d.p.v = 150; d.p.x = d.w.road.cxAt(d.p.y) + 44; d.p.phi = d.w.road.thAt(d.p.y + 40); d.t += 1 / 60;
+    d.p.lean = Math.sin(game.t * 1.3) * 0.35; d.p.steer = 0;
     if (d.p.y > 15000) d.p.y = 0;
-    game.cam = { x: d.p.x, y: d.p.y }; game.fx = [];
-    var savedSim = d; drawWorld(savedSim);
+    if (game.demoReset) { G3.resetPlayer(); game.demoReset = false; }
+    game.fx = [];
+    drawWorld(d);
     ctx.fillStyle = 'rgba(10,12,20,.58)'; ctx.fillRect(0, 0, W, H);
     // logo
     var ly = H * 0.12, word = 'ĐƯA SẾP ĐI HỌP';
@@ -395,7 +410,6 @@
 
   function drawBrief() {
     var sim = game.sim, M = sim.w.M;
-    game.cam = { x: sim.p.x, y: sim.p.y };
     drawWorld(sim);
     ctx.fillStyle = 'rgba(10,12,20,.7)'; ctx.fillRect(0, 0, W, H);
     var y = H * 0.1;
@@ -423,7 +437,7 @@
     }
     txt('Thời gian: ' + M.time + ' giây', W / 2, H - 150 - safeB(), 15, '#fff');
     button('XUẤT PHÁT', W / 2 - 110, H - 128 - safeB(), 220, 58, 'go', startPlay);
-    button('← Đổi map', W / 2 - 70, H - 60 - safeB(), 140, 40, 'grey', function () { game.scene = 'title'; });
+    button('← Đổi map', W / 2 - 70, H - 60 - safeB(), 140, 40, 'grey', function () { game.scene = 'title'; game.demoReset = true; });
   }
 
   var LOSE = {
@@ -457,7 +471,7 @@
       else txt('Sếp vẫn đang đợi đấy!', W / 2, py + 188, 12, '#ffb3a8', 'center', 600);
     }
     button(win ? 'CHƠI LẠI' : 'THỬ LẠI', px + 20, py + ph - 82, pw - 40, 52, 'go', function () { startBrief(game.mapId); if (game.mapId !== 'tet') startPlay(); });
-    button('Map khác', px + 20, py + ph + 14, (pw - 50) / 2, 42, 'grey', function () { game.scene = 'title'; });
+    button('Map khác', px + 20, py + ph + 14, (pw - 50) / 2, 42, 'grey', function () { game.scene = 'title'; game.demoReset = true; });
     button('Lưu ảnh', px + 30 + (pw - 50) / 2, py + ph + 14, (pw - 50) / 2, 42, 'grey', shareShot);
   }
   function shareShot() {
@@ -479,10 +493,10 @@
     if (game.flash) { ctx.fillStyle = 'rgba(255,255,255,' + game.flash * 0.7 + ')'; ctx.fillRect(0, 0, W, H); }
     // vignette
     var v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.45, W / 2, H / 2, Math.max(W, H) * 0.75);
-    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.35)'); ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.28)'); ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
     if (game.iris > 0) {
       var r = Math.max(W, H) * (1 - game.iris);
-      ctx.fillStyle = '#0b0d14'; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(W / 2, H * 0.7, Math.max(0.1, r), 0, 6.3, true); ctx.fill();
+      ctx.fillStyle = '#0b0d14'; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(W / 2, H * 0.62, Math.max(0.1, r), 0, 6.3, true); ctx.fill();
     }
   }
   function drawHUDLite(sim) {
@@ -492,8 +506,10 @@
   }
 
   function frame(ts) {
-    var dt = Math.min(0.1, (ts - last) / 1000 || 0); last = ts; acc += dt;
-    while (acc >= DT) { update(DT); acc -= DT; }
+    // Bước mô phỏng theo đúng thời gian khung hình (chia nhỏ ≤ 1/60s) để màn 90/120Hz không bị giật nhịp.
+    var dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts;
+    var n = Math.max(1, Math.ceil(dt / DT - 0.001)), h = dt / n;
+    if (dt > 0) for (var i = 0; i < n; i++) update(h);
     draw();
     requestAnimationFrame(frame);
   }
