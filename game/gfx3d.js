@@ -209,7 +209,18 @@
         trees.push({ x: p.x, y: 270, z: p.z, sx: s, sy: s * 2.8, sz: s, col: greens[(rnd(y, 13) * 5) | 0] });
       }
     }
-    inst(W, CONE, M('#ffffff'), trees);
+    if (A) {
+      // cụm thông thật: mỗi cụm 5 cây, cao ~ s*2.8
+      var pin = trees.map(function (t) { return { x: t.x, y: t.y, z: t.z, sx: t.sy * 1.1, sy: t.sy, sz: t.sy * 1.1, ry: rnd(t.x, t.z) * 6.28, col: tmpC.set(t.col).lerp(new THREE.Color(1, 1, 1), 0.55).getHex() }; });
+      // thưa bớt (mỗi cụm đã có 5 cây)
+      // gần đường: cụm thông thật; xa: hình nón (nhìn xa giống nhau, rẻ hơn nhiều)
+      var near = [], far = [];
+      trees.forEach(function (t, k) {
+        var d = Math.abs(t.x - road.cxAt(-t.z));
+        if (d < 750) { if (k % 2 === 0) near.push(pin[k]); } else far.push(t);
+      });
+      inst(W, A.pines, VMAT, near); inst(W, CONE, M('#ffffff'), far);
+    } else inst(W, CONE, M('#ffffff'), trees);
     var mts = [];
     for (y = y0; y < y1 + 2000; y += 650) {
       p = at(road, y, hw + 2200 + rnd(y, 1) * 900); var R = 500 + rnd(y, 2) * 400;
@@ -237,7 +248,15 @@
       list.push({ x: p.x, y: rk.r * 0.55, z: p.z, sx: rk.r * 1.15, sy: rk.r * 0.9, sz: rk.r, ry: rk.rot, rx: rk.rot * 0.7, col: '#8c7f70' });
       for (var k = 0; k < 4; k++) list.push({ x: p.x + (rnd(k, i) - 0.5) * rk.r * 3, y: 2, z: p.z + (rnd(i, k) - 0.5) * rk.r * 3, sx: 3, sy: 2.5, sz: 3, col: '#6f6458' });
     }
-    inst(W, ROCK, M('#ffffff'), list);
+    if (A) {
+      var big = [], small = [];
+      for (i = 0; i < w.rocks.length; i++) {
+        var rq = w.rocks[i], pq = at(road, rq.y, rq.lo);
+        big.push({ x: pq.x, y: 0, z: pq.z, sx: rq.r * 1.9, sy: rq.r * 1.9, sz: rq.r * 1.9, ry: rq.rot * 3, col: 0xd8cfc4 });
+        for (var k2 = 0; k2 < 3; k2++) small.push({ x: pq.x + (rnd(k2, i) - 0.5) * rq.r * 3.2, y: 0, z: pq.z + (rnd(i, k2) - 0.5) * rq.r * 3.2, sx: 5, sy: 5, sz: 5, ry: k2 * 2, col: 0xc7bdb0 });
+      }
+      inst(W, A.rock, VMAT, big.concat(small));
+    } else inst(W, ROCK, M('#ffffff'), list);
     var pots = [];
     for (i = 0; i < w.pots.length; i++) { var pt = w.pots[i]; p = at(road, pt.y, pt.lo); pots.push({ x: p.x, y: 0.4, z: p.z, sx: pt.r, sy: 1, sz: pt.r * 0.75, ry: p.ry + 0.3 }); }
     inst(W, DISC, M('#26262a'), pots);
@@ -303,7 +322,7 @@
     function house(yy, sg, mirror, seedK) {
       var wd = 62 + rnd(yy, seedK) * 34, dp = 90, ht = 70 + rnd(seedK, yy) * 150;
       var pp = at(road, yy + wd / 2, sg * (hw + 34 + dp / 2), mirror);
-      houses.push({ x: pp.x, y: ht / 2, z: pp.z, sx: wd - 4, sy: ht, sz: dp, ry: pp.ry, col: cols[(rnd(yy, seedK + 3) * cols.length) | 0] });
+      houses.push({ x: pp.x, y: ht / 2, z: pp.z, sx: wd - 4, sy: ht, sz: dp, ry: pp.ry, side: sg, col: cols[(rnd(yy, seedK + 3) * cols.length) | 0] });
       if (rnd(yy, seedK + 5) < 0.75) {
         var k = (rnd(seedK, yy + 9) * SHOPS.length) | 0, ps = at(road, yy + wd / 2, sg * (hw + 34 - 1), mirror);
         shops[k].push({ x: ps.x, y: 26, z: ps.z, sx: wd - 14, sy: 14, sz: 1, ry: ps.ry + sg * Math.PI / 2 });
@@ -322,8 +341,19 @@
       var yy2 = J[j].y + 60, os2 = -J[j].side;
       while (yy2 < J[j].y + DEAD - 20) yy2 += house(yy2, os2, J[j].baseX, j + 40);
     }
-    var hm = W.facade || (W.facade = texMat(W, facadeTex()));
-    inst(W, BOX, hm, houses);
+    if (A) {
+      // nhà phố Kenney: chọn mẫu theo vị trí, xoay mặt tiền ra đường, tô màu pastel
+      var BN = ['building-a', 'building-h', 'building-i', 'building-e', 'building-k'], byB = {};
+      houses.forEach(function (hh) {
+        var k3 = BN[(rnd(hh.x * 0.01, hh.z * 0.01) * BN.length) | 0], bb = A.bld[k3], bs = bb.geo.boundingBox.getSize(new THREE.Vector3());
+        var sgn = hh.side, wd = hh.sx + 4, dp = hh.sz, sc = wd / bs.x;
+        (byB[k3] || (byB[k3] = [])).push({ x: hh.x, y: 0, z: hh.z, sx: sc, sy: Math.max(sc * 0.8, hh.sy / bs.y), sz: dp / bs.z, ry: hh.ry - sgn * Math.PI / 2, col: tmpC.set(hh.col).lerp(new THREE.Color(1, 1, 1), 0.35).getHex() });
+      });
+      for (var bk in byB) inst(W, A.bld[bk].geo, A.bld[bk].mat, byB[bk]);
+    } else {
+      var hm = W.facade || (W.facade = texMat(W, facadeTex()));
+      inst(W, BOX, hm, houses);
+    }
     for (i = 0; i < SHOPS.length; i++) {
       var stx = textTex(512, 96, '#b81d24', '#ffd447', [[SHOPS[i], 0.5]], 54);
       W.disp.push(stx);
@@ -391,13 +421,161 @@
     buildFinish(W, 'NGÂN HÀNG', '#c9a24a');
   }
 
+  // ---------- mô hình 3D tải sẵn (Kenney CC0, Quaternius CC0, s1pierro CC-BY) ----------
+  var A = null;
+  var MODEL_NAMES = ['scooter', 'boss', 'man', 'rock', 'car-sedan', 'car-taxi', 'car-suv', 'car-van', 'car-truck', 'car-police',
+    'car-hatchback-sports', 'car-delivery', 'car-garbage-truck', 'building-a', 'building-e', 'building-h', 'building-i', 'building-k', 'pines'];
+  G.load = function (onProgress) {
+    var L = new THREE.GLTFLoader(), done = 0, out = {};
+    return Promise.all(MODEL_NAMES.map(function (n) {
+      return L.loadAsync('models/' + n + '.glb').then(function (gl) { out[n] = gl; done++; if (onProgress) onProgress(done / MODEL_NAMES.length); });
+    })).then(function () { A = prepAssets(out); G.assetsReady = true; });
+  };
+  // đưa thuộc tính về Float32 (mô hình đã nén số nguyên) rồi biến đổi sang toạ độ thế giới
+  function floatGeo(geo, mat4) {
+    var src = geo.index ? geo.toNonIndexed() : geo, out = new THREE.BufferGeometry();
+    ['position', 'normal', 'uv'].forEach(function (k) {
+      var a = src.attributes[k]; if (!a) return;
+      var n = a.itemSize, arr = new Float32Array(a.count * n);
+      for (var i = 0; i < a.count; i++) { arr[i * n] = a.getX(i); arr[i * n + 1] = a.getY(i); if (n > 2) arr[i * n + 2] = a.getZ(i); }
+      out.setAttribute(k, new THREE.BufferAttribute(arr, n));
+    });
+    if (mat4) out.applyMatrix4(mat4);
+    return out;
+  }
+  function mergeGeos(list) {
+    var n = 0, i, k; for (i = 0; i < list.length; i++) n += list[i].attributes.position.count;
+    var out = new THREE.BufferGeometry(), keys = ['position', 'normal', 'color', 'uv'];
+    keys.forEach(function (key) {
+      if (!list.every(function (gg) { return gg.attributes[key]; })) return;
+      var sz = list[0].attributes[key].itemSize, arr = new Float32Array(n * sz), o = 0;
+      for (k = 0; k < list.length; k++) { arr.set(list[k].attributes[key].array, o); o += list[k].attributes[key].array.length; }
+      out.setAttribute(key, new THREE.BufferAttribute(arr, sz));
+    });
+    if (!out.attributes.normal) out.computeVertexNormals();
+    out.computeBoundingSphere(); out.computeBoundingBox();
+    return out;
+  }
+  function paint(geo, col) {
+    var n = geo.attributes.position.count, arr = new Float32Array(n * 3);
+    for (var i = 0; i < n; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; }
+    geo.setAttribute('color', new THREE.BufferAttribute(arr, 3)); return geo;
+  }
+  // gộp cả cảnh glTF thành 1 lưới màu theo đỉnh (bỏ texture), có thể đổi màu theo tên vật liệu
+  function bakeColor(gl, recolor) {
+    gl.scene.updateMatrixWorld(true);
+    var parts = [];
+    gl.scene.traverse(function (m) {
+      if (!m.isMesh) return;
+      var g2 = floatGeo(m.geometry, m.matrixWorld);
+      var c = new THREE.Color().copy(m.material.color);
+      if (recolor && recolor[m.material.name]) c.set(recolor[m.material.name]);
+      parts.push(paint(g2, c));
+    });
+    return mergeGeos(parts);
+  }
+  // nhân vật có xương: đặt vào một tư thế rồi "đóng băng" thành lưới tĩnh
+  function bakePose(gl, clipName, tFrac, recolor) {
+    var sc = THREE.SkeletonUtils.clone(gl.scene), mixer = new THREE.AnimationMixer(sc);
+    var clip = gl.animations.filter(function (a) { return a.name.indexOf(clipName) >= 0; })[0];
+    if (clip) { var act = mixer.clipAction(clip); act.play(); mixer.update(clip.duration * tFrac); }
+    sc.updateMatrixWorld(true);
+    var parts = [], v = new THREE.Vector3(), hips = new THREE.Vector3();
+    sc.traverse(function (m) {
+      if (m.isBone && m.name === 'Hips') m.getWorldPosition(hips);
+      if (!m.isSkinnedMesh && !m.isMesh) return;
+      var g2 = floatGeo(m.geometry), P = g2.attributes.position;
+      for (var i = 0; i < P.count; i++) {
+        v.fromBufferAttribute(P, i);
+        if (m.isSkinnedMesh) {
+          // dùng trọng số xương của hình gốc (cùng thứ tự đỉnh sau toNonIndexed)
+          m.applyBoneTransform(m.geometry.index ? m.geometry.index.getX(i) : i, v);
+        }
+        v.applyMatrix4(m.matrixWorld); P.setXYZ(i, v.x, v.y, v.z);
+      }
+      g2.deleteAttribute('normal'); g2.computeVertexNormals();
+      var c = new THREE.Color().copy(m.material.color);
+      if (recolor && recolor[m.material.name]) c.set(recolor[m.material.name]);
+      parts.push(paint(g2, c));
+    });
+    var geo = mergeGeos(parts);
+    geo.translate(-hips.x, -hips.y, -hips.z); geo.computeBoundingBox(); geo.computeBoundingSphere();
+    return geo;
+  }
+  function texturedGeo(gl) {
+    gl.scene.updateMatrixWorld(true);
+    var parts = [], mat = null;
+    gl.scene.traverse(function (m) { if (m.isMesh) { parts.push(floatGeo(m.geometry, m.matrixWorld)); mat = mat || m.material; } });
+    var geo = mergeGeos(parts);
+    return { geo: geo, mat: mat };
+  }
+  function normalizeFoot(geo) { // tâm x,z = 0, đáy y = 0
+    geo.computeBoundingBox(); var b = geo.boundingBox;
+    geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
+    geo.computeBoundingBox(); geo.computeBoundingSphere(); return geo;
+  }
+  var CHAR_S = 7.2;    // người 4.84 đơn vị → cao ~35
+  function prepAssets(R) {
+    var a = { cars: {}, bld: {} };
+    // xe tay ga: dài 197 → ~38, xoay đầu xe về -Z
+    var sc = normalizeFoot(bakeColor(R.scooter));
+    sc.scale(0.19, 0.19, 0.19); sc.rotateY(Math.PI); normalizeFoot(sc);
+    a.scooter = sc;
+    a.scooterSize = sc.boundingBox.getSize(new THREE.Vector3());
+    // tư thế ngồi của sếp và tài xế; xoay mặt về -Z (hướng xe chạy)
+    function sit(gl, rec, clip, tf) { var gg = bakePose(gl, clip || 'Man_Sitting', tf === undefined ? 0.98 : tf, rec); gg.scale(CHAR_S, CHAR_S, CHAR_S); gg.rotateY(Math.PI); gg.computeBoundingBox(); gg.computeBoundingSphere(); return gg; }
+    a.sit = sit;
+    a.R = R;
+    a.boss = sit(R.boss, { TieTexture: '#c0262d', Details: '#e9e4d8' });
+    a.bossDown = sit(R.boss, { TieTexture: '#c0262d', Details: '#e9e4d8' }, 'Man_Death', 0.98);
+    a.driver = sit(R.man, { Shirt: '#2f8a4f', Shirt2: '#e8e2d0' });
+    // đá: 3 tảng, cỡ ~0.3 → đơn vị 1
+    a.pines = normalizeFoot(bakeColor(R.pines)); var ps = 1 / a.pines.boundingBox.max.y; a.pines.scale(ps, ps, ps); normalizeFoot(a.pines);
+    var rk = normalizeFoot(bakeColor(R.rock)); var rs = 1 / 0.3; rk.scale(rs, rs * 1.7, rs); normalizeFoot(rk); a.rock = rk;
+    // ô tô Kenney (texture màu): đầu xe hướng +Z → xoay về -Z
+    MODEL_NAMES.forEach(function (n) {
+      if (n.indexOf('car-') === 0) { var t = texturedGeo(R[n]); t.geo.rotateY(Math.PI); normalizeFoot(t.geo); t.mat.side = THREE.FrontSide; a.cars[n] = t; }
+      if (n.indexOf('building-') === 0) { var b = texturedGeo(R[n]); normalizeFoot(b.geo); a.bld[n] = b; }
+    });
+    return a;
+  }
+  // xe máy giao thông: xe + người lái màu áo theo hue
+  var motoCache = {};
+  function motoGeo(hue) {
+    var key = Math.round(hue / 24) % 15;
+    if (motoCache[key]) return motoCache[key];
+    var rider = A.sit(A.R.man, { Shirt: hsl(hue, 0.55, 0.5), Shirt2: hsl(hue + 120, 0.3, 0.75), Hair: hsl(hue * 7, 0.3, 0.2) });
+    rider.translate(0, A.scooterSize.y * 0.62, 3);
+    var g2 = mergeGeos([A.scooter.clone(), rider]);
+    return motoCache[key] = g2;
+  }
+
   // ---------- xe ----------
   function hsl(h, s, l) { return '#' + tmpC.setHSL(((Math.round(h / 24) * 24) % 360) / 360, s, l).getHexString(); }
   function part(geo, mat, sx, sy, sz, x, y, z, par) { var m = new THREE.Mesh(geo, mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); par.add(m); return m; }
   function wheels(g, xs, zs, r, w) { var mt = M('#1b1b1b'); for (var i = 0; i < xs.length; i++) for (var k = 0; k < zs.length; k++) part(WHEEL, mt, w, r, r, xs[i], r, zs[k], g); }
+  var CAR_SETS = { car: ['car-sedan', 'car-taxi', 'car-suv', 'car-hatchback-sports', 'car-van', 'car-police', 'car-sedan', 'car-taxi'], truck: ['car-delivery', 'car-garbage-truck', 'car-truck', 'car-delivery'], bus: ['car-delivery', 'car-garbage-truck'] };
   function buildVehicle(kind, hue) {
     var g = new THREE.Group(), K = DS.KINDS[kind], L = K.len, Wd = K.wid, dark = M('#253241');
     var sh = new THREE.Mesh(DISC, shadowMat); sh.scale.set(Wd * 0.68, 1, L * 0.56); sh.position.y = 0.6; g.add(sh);
+    var hb = Math.round(hue / 24) % 15;
+    if (A && CAR_SETS[kind]) {
+      var set = CAR_SETS[kind], name = set[hb % set.length], t = A.cars[name], sz = t.geo.boundingBox.getSize(tmpV);
+      var sx = Wd / sz.x, sz2 = L / sz.z, mm = new THREE.Mesh(t.geo, t.mat);
+      mm.scale.set(sx, (sx + sz2) / 2, sz2); g.add(mm);
+      g.userData.key = kind + '|' + hb; return g;
+    }
+    if (A) {
+      g.add(new THREE.Mesh(motoGeo(hue), VMAT));
+      if (kind === 'mai' || kind === 'dao') {
+        var R0 = Wd / 2, cm = M(kind === 'mai' ? '#ffcc1a' : '#ff8fb1');
+        part(LOWSPH, cm, R0, R0 * 0.85, R0, 0, 36, L * 0.35, g);
+        part(LOWSPH, cm, R0 * 0.6, R0 * 0.55, R0 * 0.6, R0 * 0.5, 46, L * 0.25, g);
+        part(CYL, M('#5a3a24'), 1.5, 26, 1.5, 0, 10, L * 0.35, g);
+      }
+      g.userData.key = kind + '|' + hb;
+      return flatten(g);
+    }
     if (kind === 'car') {
       part(BOX, M(hsl(hue, 0.6, 0.48)), Wd, 11, L, 0, 9, 0, g);
       part(BOX, M(hsl(hue, 0.55, 0.58)), Wd * 0.84, 10, L * 0.46, 0, 19.5, L * 0.06, g);
@@ -443,11 +621,13 @@
       var pos = [], nor = [], col = [], c = new THREE.Color();
       g.children.forEach(function (m) {
         if (!m.isMesh || m.material === shadowMat) return;
+        if (m.material === VMAT && !m.geometry.attributes.color) return;
         var src = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
         src.applyMatrix4(m.matrix);
-        var P = src.attributes.position.array, N = src.attributes.normal.array;
-        c.copy(m.material.color);
-        for (var i = 0; i < P.length; i += 3) { pos.push(P[i], P[i + 1], P[i + 2]); nor.push(N[i], N[i + 1], N[i + 2]); col.push(c.r, c.g, c.b); }
+        if (!src.attributes.normal) src.computeVertexNormals();
+        var P = src.attributes.position.array, N = src.attributes.normal.array, C = src.attributes.color ? src.attributes.color.array : null;
+        c.copy(m.material.color || tmpC.set(0xffffff));
+        for (var i = 0; i < P.length; i += 3) { pos.push(P[i], P[i + 1], P[i + 2]); nor.push(N[i], N[i + 1], N[i + 2]); if (C) col.push(C[i], C[i + 1], C[i + 2]); else col.push(c.r, c.g, c.b); }
         src.dispose();
       });
       geo = new THREE.BufferGeometry();
@@ -499,20 +679,63 @@
     return { root: rootG, bike: bike, boss: boss, armL: armL, armR: armR, bag: bag, roll: 0, fall: null, crash: 0 };
   }
 
+  // bản dùng mô hình thật (sau khi tải xong)
+  var BOSS_SEAT = { x: 0, y: 17, z: 9 };
+  function buildPlayerModel() {
+    var rootG = new THREE.Group(), bike = new THREE.Group(); rootG.add(bike);
+    var sh = new THREE.Mesh(DISC, shadowMat); sh.scale.set(12, 1, 24); sh.position.y = 0.6; rootG.add(sh);
+    // xe đỏ cho người chơi (khác xe xanh của người đi đường)
+    var sc = new THREE.Mesh(bakeScooterRed(), VMAT); bike.add(sc);
+    var drv = new THREE.Mesh(A.driver, VMAT); drv.position.set(0, 16, -2); bike.add(drv);
+    var helmet = part(SPH, M('#ffcc33'), 4.3, 3.9, 4.6, 0, 16 + 19.2, -3.2, bike); void helmet;
+    var boss = new THREE.Group(); boss.position.set(BOSS_SEAT.x, BOSS_SEAT.y, BOSS_SEAT.z); bike.add(boss);
+    var bm = new THREE.Mesh(A.boss, VMAT); boss.add(bm);
+    var bag = part(BOX, M('#6b4226'), 3.5, 9, 12, 7.5, 2, 0, boss);
+    var dum = new THREE.Object3D();
+    return { root: rootG, bike: bike, boss: boss, bossMesh: bm, armL: dum, armR: dum, bag: bag, roll: 0, fall: null, crash: 0, model: true };
+  }
+  function bakeScooterRed() {
+    var gl = A.R.scooter, rec = {};
+    gl.scene.traverse(function (m) { if (m.isMesh && /blue/i.test(m.material.name)) rec[m.material.name] = m.material.name === 'HARDblue' ? '#ff6b5f' : '#d8262d'; });
+    var gg = normalizeFoot(bakeColor(gl, rec)); gg.scale(0.19, 0.19, 0.19); gg.rotateY(Math.PI); return normalizeFoot(gg);
+  }
+  G.useModels = function () {
+    if (!A) return;
+    scene.remove(G.player.root);
+    G.player = buildPlayerModel(); scene.add(G.player.root);
+    worlds.forEach(disposeWorld); worlds = []; cur = null;
+  };
+
   G.resetPlayer = function () {
     var P = G.player;
     if (P.boss.parent !== P.bike) { P.bike.add(P.boss); }
-    P.boss.position.set(0, 21, 10); P.boss.rotation.set(0, 0, 0); P.boss.scale.set(1, 1, 1);
-    P.fall = null; P.crash = 0; P.bike.rotation.set(0, 0, 0); P.roll = 0;
+    if (P.model) { P.boss.position.set(BOSS_SEAT.x, BOSS_SEAT.y, BOSS_SEAT.z); P.bossMesh.geometry = A.boss; P.bag.visible = true; }
+    else P.boss.position.set(0, 21, 10);
+    P.boss.rotation.set(0, 0, 0); P.boss.scale.set(1, 1, 1);
+    P.fall = null; P.crash = 0; P.crashCar = null; P.slide = 0; P.bike.rotation.set(0, 0, 0); P.bike.position.set(0, 0, 0); P.roll = 0;
   };
-  G.fall = function (sim) {
-    var P = G.player, p = sim.p, sg = p.lean < 0 ? -1 : 1;
+  function throwBoss(v, spin, p) {
+    var P = G.player;
+    // đặt xe đúng vị trí lúc va chạm (khung hình cuối có thể chưa vẽ) rồi mới tách sếp ra
+    P.root.position.set(p.x, 0, -p.y); P.root.rotation.y = -p.phi;
     P.root.updateMatrixWorld(true);
     scene.attach(P.boss);
+    P.fall = { v: v, spin: spin, landed: false };
+  }
+  G.fall = function (sim) {
+    var p = sim.p, sg = p.lean < 0 ? -1 : 1;
     var rx = Math.cos(p.phi), rz = Math.sin(p.phi), fx = Math.sin(p.phi), fz = -Math.cos(p.phi);
-    P.fall = { v: new THREE.Vector3(rx * sg * 150 + fx * p.v * 0.5, 170, rz * sg * 150 + fz * p.v * 0.5), spin: sg * 7 };
+    throwBoss(new THREE.Vector3(rx * sg * 150 + fx * p.v * 0.5, 170, rz * sg * 150 + fz * p.v * 0.5), sg * 7, p);
   };
-  G.crash = function () { G.player.crash = 0.001; };
+  // tông xe / đâm đá: xe ngã nghiêng trượt tới, sếp bị hất văng qua phía trước
+  G.crash = function (sim) {
+    var P = G.player, p = sim.p, cw = sim.crashWith, side = 1;
+    if (cw && cw.x !== undefined) side = cw.x > p.x ? -1 : 1;
+    P.crash = 0.001; P.crashSide = side; P.slide = Math.max(60, p.v * 0.35);
+    var fx = Math.sin(p.phi), fz = -Math.cos(p.phi), rx = Math.cos(p.phi), rz = Math.sin(p.phi), sp = Math.max(140, p.v * 0.75);
+    throwBoss(new THREE.Vector3(fx * sp + rx * side * 50, 210, fz * sp + rz * side * 50), -9, p);
+    if (cw && cw.id !== undefined && cur && cur.veh[cw.id]) P.crashCar = { g: cur.veh[cw.id], t: 0, dir: side * -1 };
+  };
 
   // ---------- world cache ----------
   function disposeWorld(W) {
@@ -543,7 +766,7 @@
   G.prepare = function (sim) { ensure(sim.w); };
 
   // ---------- render ----------
-  var camS = null;
+  var camS = null, tmpV2 = new THREE.Vector2();
   G.render = function (sim, o) {
     var W = ensure(sim.w), p = sim.p, dt = o.dt || 1 / 60, P = G.player, i;
     // xe
@@ -560,8 +783,16 @@
     P.root.position.set(p.x, 0, -p.y); P.root.rotation.y = -p.phi;
     var targetRoll = -(p.steer || 0) * 0.2 * Math.min(1, p.v / 220);
     P.roll += (targetRoll - P.roll) * (1 - Math.exp(-dt * 8));
-    if (P.crash > 0) { P.crash = Math.min(1, P.crash + dt * 2.5); P.bike.rotation.z = P.crash * 1.35; P.bike.position.y = 0; }
-    else P.bike.rotation.z = P.roll;
+    if (P.crash > 0) {
+      P.crash = Math.min(1, P.crash + dt * 3);
+      var e1 = 1 - Math.pow(1 - P.crash, 3);
+      P.bike.rotation.z = e1 * 1.4 * (P.crashSide || 1); P.bike.rotation.y = e1 * 0.5 * (P.crashSide || 1);
+      if (P.slide > 0) { P.bike.position.z -= P.slide * dt; P.slide = Math.max(0, P.slide - 260 * dt); }
+    } else P.bike.rotation.z = P.roll;
+    if (P.crashCar) { // xe bị tông khựng lại và xoay nhẹ
+      var cc = P.crashCar; cc.t = Math.min(1, cc.t + dt * 2.2);
+      cc.g.rotation.y += cc.dir * 0.35 * dt * (1 - cc.t) * 2.2;
+    }
     if (!P.fall) {
       var ln = p.lean;
       P.boss.position.x = ln * 10; P.boss.rotation.z = -ln * 0.75 - P.roll * 0.5;
@@ -569,18 +800,30 @@
       P.armR.rotation.z = ln > 0.3 ? (ln - 0.3) * 2.6 : -Math.sin(o.t * 9) * Math.abs(ln) * 0.6;
     } else {
       var f = P.fall; f.v.y -= 520 * dt; P.boss.position.addScaledVector(f.v, dt);
-      if (P.boss.position.y < 0) { P.boss.position.y = 0; f.v.multiplyScalar(0.4); f.v.y = Math.abs(f.v.y) * 0.3; f.spin *= 0.5; }
-      P.boss.rotation.x += f.spin * dt; P.boss.rotation.z += f.spin * 0.6 * dt;
+      if (P.boss.position.y < 2) {
+        P.boss.position.y = 2; f.v.multiplyScalar(0.35); f.v.y = Math.abs(f.v.y) * 0.25; f.spin *= 0.3;
+        if (P.model && !f.landed) { f.landed = true; P.bossMesh.geometry = A.bossDown; P.boss.rotation.set(0, P.boss.rotation.y, 0); P.bag.visible = false; }
+      }
+      if (!f.landed) { P.boss.rotation.x += f.spin * dt; P.boss.rotation.z += f.spin * 0.3 * dt; }
     }
     // camera
-    if (!camS || camS.sim !== sim) camS = { sim: sim, h: p.phi };
+    if (!camS || camS.sim !== sim) camS = { sim: sim, h: p.phi, k: 0 };
     camS.h += (p.phi - camS.h) * (1 - Math.exp(-dt * 3.2));
-    var D = 135, Hc = 98, L = 260, sh = Math.sin(camS.h), ch = Math.cos(camS.h);
+    // sau khi thua: camera nâng lên, lùi lại và nhìn xuống hiện trường để cảnh tông xe nằm ở nửa trên (bảng kết quả ở nửa dưới)
+    camS.k = (camS.k || 0) + (((o.over ? 1 : 0)) - (camS.k || 0)) * (1 - Math.exp(-dt * 2.2));
+    var k = camS.k, D = 135 + 40 * k, Hc = 98 + 60 * k, L = 260 - 120 * k, sh = Math.sin(camS.h), ch = Math.cos(camS.h);
     var sk = o.shake || 0, jx = sk ? (Math.random() - 0.5) * sk : 0, jy = sk ? (Math.random() - 0.5) * sk : 0;
     camera.position.set(p.x - sh * D + jx, Hc + jy, -p.y + ch * D);
     camera.lookAt(p.x + sh * L, 0, -p.y - ch * L);
     var fv = G.baseFov + 7 * Math.min(1, p.v / sim.w.M.vmax);
-    if (Math.abs(fv - camera.fov) > 0.05) { camera.fov = fv; camera.updateProjectionMatrix(); }
+    // đẩy khung hình lên để hiện trường nằm phía trên bảng kết quả
+    var vo = Math.round(R3.domElement.height * 0.24 * k) / R3.getPixelRatio();
+    if (Math.abs(fv - camera.fov) > 0.05 || camS.vo !== vo) {
+      camera.fov = fv; camS.vo = vo;
+      var sz = R3.getSize(tmpV2);
+      if (vo > 0.5) camera.setViewOffset(sz.x, sz.y, 0, vo, sz.x, sz.y); else camera.clearViewOffset();
+      camera.updateProjectionMatrix();
+    }
     floor.position.x = p.x; floor.position.z = -p.y;
     R3.render(scene, camera);
   };

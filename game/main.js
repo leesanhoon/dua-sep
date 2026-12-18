@@ -166,6 +166,11 @@
   function update(dt) {
     game.t += dt;
     if (game.iris > 0) game.iris = Math.max(0, game.iris - dt * 1.6);
+    if (game.scene === 'over') {
+      if (game.shake > 0) game.shake = Math.max(0, game.shake - dt * 22);
+      if (game.flash > 0) game.flash = Math.max(0, game.flash - dt * 1.6);
+      for (var j = game.fx.length - 1; j >= 0; j--) { var q = game.fx[j]; q.t -= dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy -= (q.g || 0) * dt; q.rot = (q.rot || 0) + (q.vr || 0) * dt; if (q.t <= 0) game.fx.splice(j, 1); }
+    }
     if (game.scene !== 'play' || game.paused) { engineSet(0, false); return; }
     var sim = game.sim, inp = {
       L: !!(game.keys.L || game.touch.L), R: !!(game.keys.R || game.touch.R), B: !!(game.keys.B || game.touch.B)
@@ -185,7 +190,7 @@
       if (f.t <= 0) game.fx.splice(i, 1);
     }
     if (game.shake > 0) game.shake = Math.max(0, game.shake - dt * 30);
-    if (game.flash > 0) game.flash = Math.max(0, game.flash - dt * 2.5);
+    if (game.flash > 0) game.flash = Math.max(0, game.flash - dt * 1.6);
   }
   function burst(x, y, n, col, sp) {
     // mảnh vỡ bay trên màn hình, quanh vị trí xe người chơi
@@ -209,7 +214,7 @@
         for (var k = 0; k < 60; k++) game.fx.push({ kind: 'conf', x: Math.random() * W, y: -20 - Math.random() * H * 0.5, vx: (Math.random() - 0.5) * 60, vy: 90 + Math.random() * 120, t: 3.5, T: 3.5, col: ['#ffd21f', '#e1262c', '#3aa1ff', '#3bd16f'][k % 4], vr: 6 });
       } else {
         if (prog > st.far) st.far = prog;
-        if (ev.reason === 'crash' || ev.reason === 'rock') { game.shake = 14; game.flash = 1; noise(0.4, 0.35); burst(p.x, p.y, 18, '#ffcc33', 220); G3.crash(); }
+        if (ev.reason === 'crash' || ev.reason === 'rock') { game.shake = 16; game.flash = 1; noise(0.4, 0.35); burst(p.x, p.y, 18, '#ffcc33', 220); G3.crash(sim); }
         if (ev.reason === 'fall') { beep(700, 0.6, 'sawtooth', 0.08, 120); G3.fall(sim); }
         if (ev.reason === 'time') beep(300, 0.6, 'square', 0.08, 150);
       }
@@ -251,7 +256,10 @@
   var lastDraw = 0;
   function drawWorld(sim, opt) {
     var now = performance.now(), dt = Math.min(0.1, (now - lastDraw) / 1000 || 1 / 60); lastDraw = now;
-    G3.render(sim, { t: game.t, dt: dt, shake: game.shake * 0.8, showPlayer: !(opt && opt.noPlayer) });
+    if (MANUAL) dt = 1 / 60;
+    // quay chậm 0,7 giây đầu sau cú tông để thấy rõ chuyện gì xảy ra
+    if (game.scene === 'over' && sim.status === 'lose' && game.t - game.endT < 0.7) dt *= 0.45;
+    G3.render(sim, { t: game.t, dt: dt, shake: game.shake * 0.8, showPlayer: !(opt && opt.noPlayer), over: game.scene === 'over' && sim.status === 'lose' && sim.reason !== 'time' && game.t - game.endT > 0.9 });
     // bong bóng lời sếp
     var p = sim.p, al = Math.abs(p.lean);
     if (sim.status === 'play' && game.scene === 'play' && al > 0.5) {
@@ -391,6 +399,12 @@
     }
     ctx.restore();
     txt('Chở sếp tới nơi. Sếp không được rơi.', W / 2, ly + 40, 14, '#e8ebf2', 'center', 600);
+    if (!G3.assetsReady && !game.loadFail) {
+      var lw = 160, lx = W / 2 - lw / 2, lyy = ly + 64;
+      ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(lx, lyy, lw, 4);
+      ctx.fillStyle = '#ffd447'; ctx.fillRect(lx, lyy, lw * game.loadP, 4);
+      txt('Đang tải xe và phố... ' + Math.round(game.loadP * 100) + '%', W / 2, lyy + 16, 11, '#c9cfdc', 'center', 600);
+    }
     // các map
     var cy = ly + 70, cw2 = W - 32, chh = Math.min(132, (H - cy - 150) / 3 - 10);
     var ids = ['tap', 'deo', 'tet'];
@@ -406,6 +420,7 @@
     var hy = cy + 3 * (chh + 10) + 6;
     wrap('Giữ ◀ ▶ để lái, PHANH để giảm tốc. Ôm cua gắt hay lách mạnh là sếp nghiêng; lách về phía sếp đang ngả để đỡ sếp.', W / 2, hy + 8, W - 50, 12.5, 18, '#c9cfdc', 'center', 400);
     button(store.muted ? 'Tiếng: tắt' : 'Tiếng: bật', W / 2 - 60, H - 56 - safeB(), 120, 40, 'grey', function () { press('KeyN'); });
+    txt('Mô hình 3D: Kenney, Quaternius (CC0) · scooter: s1pierro (CC-BY)', W / 2, H - 8 - safeB(), 9, 'rgba(201,207,220,.7)', 'center', 400);
   }
 
   function drawBrief() {
@@ -447,10 +462,16 @@
     time: ['Hết giờ!', 'Sếp vào họp muộn, cả phòng nhìn.']
   };
   function drawOver() {
-    var sim = game.sim, a = Math.min(1, (game.t - game.endT) * 2), win = sim.status === 'win', st = stat(game.mapId);
-    ctx.fillStyle = 'rgba(8,10,16,' + (0.62 * a) + ')'; ctx.fillRect(0, 0, W, H);
-    if (game.t - game.endT < 0.5) return;
-    var pw = Math.min(330, W - 30), ph = 300, px = W / 2 - pw / 2, py = H * 0.2;
+    var sim = game.sim, win = sim.status === 'win', st = stat(game.mapId);
+    // Cho xem trọn cảnh tông xe / sếp văng (~1,6s) rồi mới hiện bảng kết quả ở nửa dưới; nửa trên vẫn thấy hiện trường.
+    var hold = win ? 0.9 : (sim.reason === 'time' ? 0.6 : 1.6), el = game.t - game.endT - hold;
+    if (el < 0) return;
+    var a = Math.min(1, el * 3);
+    var pw = Math.min(330, W - 30), ph = 300, px = W / 2 - pw / 2, py = Math.max(H * 0.2, H - ph - 72 - safeB());
+    var gd = ctx.createLinearGradient(0, py - 140, 0, H);
+    gd.addColorStop(0, 'rgba(8,10,16,0)'); gd.addColorStop(0.35, 'rgba(8,10,16,' + (0.55 * a) + ')'); gd.addColorStop(1, 'rgba(8,10,16,' + (0.8 * a) + ')');
+    ctx.fillStyle = gd; ctx.fillRect(0, py - 140, W, H - py + 140);
+    if (a < 1) { ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - a) * 40); }
     panel(px, py, pw, ph, 16, win ? 'rgba(24,60,36,.95)' : 'rgba(46,20,20,.95)', win ? '#3bd16f' : '#ff6a5c');
     if (win) {
       txt(game.mapId === 'tet' ? 'THƯỞNG TẾT ĐÃ VỀ!' : 'TỚI PHÒNG HỌP!', W / 2, py + 34, 22, '#ffd447');
@@ -473,6 +494,7 @@
     button(win ? 'CHƠI LẠI' : 'THỬ LẠI', px + 20, py + ph - 82, pw - 40, 52, 'go', function () { startBrief(game.mapId); if (game.mapId !== 'tet') startPlay(); });
     button('Map khác', px + 20, py + ph + 14, (pw - 50) / 2, 42, 'grey', function () { game.scene = 'title'; game.demoReset = true; });
     button('Lưu ảnh', px + 30 + (pw - 50) / 2, py + ph + 14, (pw - 50) / 2, 42, 'grey', shareShot);
+    if (a < 1) ctx.restore();
   }
   function shareShot() {
     cv.toBlob(function (b) {
@@ -490,7 +512,12 @@
     if (game.scene === 'title') drawTitle();
     else if (game.scene === 'brief') drawBrief();
     else { drawWorld(game.sim); if (game.scene === 'play') drawHUD(game.sim); else { drawHUDLite(game.sim); drawOver(); } }
-    if (game.flash) { ctx.fillStyle = 'rgba(255,255,255,' + game.flash * 0.7 + ')'; ctx.fillRect(0, 0, W, H); }
+    if (game.flash) {
+      // va chạm: viền đỏ quanh mép màn hình (không phủ trắng cả màn hình, để vẫn thấy cảnh tông xe)
+      var hv = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.7);
+      hv.addColorStop(0, 'rgba(220,30,30,0)'); hv.addColorStop(1, 'rgba(220,30,30,' + (0.55 * game.flash) + ')');
+      ctx.fillStyle = hv; ctx.fillRect(0, 0, W, H);
+    }
     // vignette
     var v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.45, W / 2, H / 2, Math.max(W, H) * 0.75);
     v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.28)'); ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
@@ -517,6 +544,12 @@
   game.startBrief = startBrief; game.startPlay = startPlay;
   Object.defineProperty(game, 'state', { get: function () { return game.sim; } });
 
+  // tải mô hình 3D; trong lúc tải vẫn chơi được bằng hình khối đơn giản
+  game.loadP = 0;
+  game.ready = G3.load(function (f) { game.loadP = f; }).then(function () {
+    G3.useModels(); G3.modelsOn = true; if (game.sim) G3.resetPlayer();
+    if (MANUAL) draw();
+  }).catch(function (e) { console.warn('models', e); game.loadFail = true; });
   if (Q.get('scene') === 'play') { startBrief(Q.get('map') || 'deo'); startPlay(); game.iris = 0; }
   else if (Q.get('scene') === 'brief') startBrief(Q.get('map') || 'deo');
   if (MANUAL) draw(); else requestAnimationFrame(frame);

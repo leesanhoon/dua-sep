@@ -1,0 +1,6 @@
+Mô hình 3D dùng trong game (đã nén lại bằng tools/pack-models.mjs, nguồn gốc ở assets-src/):
+
+- car-*.glb, building-*.glb: Kenney — Car Kit, City Kit (Commercial). CC0 1.0. https://kenney.nl
+- boss.glb (Man in Suit), man.glb (Man), rock.glb, pines.glb: Quaternius. CC0 1.0. https://quaternius.com — qua https://poly.pizza
+- scooter.glb ("low poly scooter"): Thomas Saint Pierre (s1pierro). CC BY 3.0. https://poly.pizza/m/awXCP7LUcz6
+  (đã đổi màu thân xe cho xe người chơi)
