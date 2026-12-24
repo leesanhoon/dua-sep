@@ -35,6 +35,8 @@
     G.player = buildPlayer(); scene.add(G.player.root);
     G.ready = true;
   };
+  var pace = null; // tự chỉnh độ nét theo tốc độ thật của máy (pace.js)
+  G.pace = function (dt) { if (!pace) pace = PACE({ get: function () { return R3.getPixelRatio(); }, set: function (k) { R3.setPixelRatio(k); } }); pace.tick(document.hidden ? 1 : dt); };
   G.resize = function (w, h) {
     R3.setSize(w, h, true);
     camera.aspect = w / h;

@@ -534,7 +534,7 @@
 
   function frame(ts) {
     // Bước mô phỏng theo đúng thời gian khung hình (chia nhỏ ≤ 1/60s) để màn 90/120Hz không bị giật nhịp.
-    var dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts;
+    G3.pace((ts - last) / 1000 || 0); var dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts;
     var n = Math.max(1, Math.ceil(dt / DT - 0.001)), h = dt / n;
     if (dt > 0) for (var i = 0; i < n; i++) update(h);
     draw();
